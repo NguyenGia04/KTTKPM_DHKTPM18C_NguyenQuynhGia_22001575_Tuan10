@@ -1,6 +1,10 @@
 package com.example.paymentservice.controller;
 
 import com.example.paymentservice.dto.PaymentRequest;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
+import io.github.resilience4j.retry.annotation.Retry;
+import io.github.resilience4j.timelimiter.annotation.TimeLimiter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
@@ -24,32 +28,35 @@ public class PaymentController {
     private String orderServiceUrl;
 
     @PostMapping
+    @CircuitBreaker(name = "orderService", fallbackMethod = "paymentFallback")
+    @Retry(name = "orderService")
+    @RateLimiter(name = "orderService")
     public ResponseEntity<?> processPayment(@RequestBody PaymentRequest request) {
         // 1. Simulate payment logic
-        boolean paymentSuccess = true; // Always success for simulation
+        boolean paymentSuccess = true; 
 
         if (paymentSuccess) {
             // 2. Update Order Status
             Map<String, String> statusUpdate = new HashMap<>();
             statusUpdate.put("status", "PAID");
             
-            try {
-                restTemplate.exchange(
-                    orderServiceUrl + "/orders/" + request.getOrderId() + "/status",
-                    HttpMethod.PATCH,
-                    new HttpEntity<>(statusUpdate),
-                    Object.class
-                );
-                
-                // 3. Send Notification (Log)
-                System.out.println("NOTIFICATION: Đơn hàng #" + request.getOrderId() + " đã thanh toán thành công qua " + request.getMethod());
-                
-                return ResponseEntity.ok("Payment processed successfully");
-            } catch (Exception e) {
-                return ResponseEntity.internalServerError().body("Failed to update order status");
-            }
+            restTemplate.exchange(
+                orderServiceUrl + "/orders/" + request.getOrderId() + "/status",
+                HttpMethod.PATCH,
+                new HttpEntity<>(statusUpdate),
+                Object.class
+            );
+            
+            // 3. Send Notification (Log)
+            System.out.println("NOTIFICATION: Đơn hàng #" + request.getOrderId() + " đã thanh toán thành công qua " + request.getMethod());
+            
+            return ResponseEntity.ok("Payment processed successfully");
         }
 
         return ResponseEntity.badRequest().body("Payment failed");
+    }
+
+    public ResponseEntity<?> paymentFallback(PaymentRequest request, Throwable t) {
+        return ResponseEntity.status(503).body("Order Service is currently unavailable. Payment recorded but status update pending. Error: " + t.getMessage());
     }
 }
